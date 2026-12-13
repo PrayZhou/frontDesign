@@ -63,7 +63,7 @@ function tokenizeBrief(brief = '') {
 }
 
 const CJK_FILLER_CHARS = new Set('的了和与及或我你他她它们想要这那');
-const CJK_STOPWORDS = new Set(['感觉', '页面', '风格', '设计', '一个', '一种']);
+const CJK_STOPWORDS = new Set(['感觉', '页面', '风格', '设计', '一个', '一种', '团队', '创建', '制作', '实现', '构建', '帮忙', '需要']);
 const CJK_RUN = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3040-\u30ff]+/g;
 const CJK_CHAR = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3040-\u30ff]/;
 
@@ -75,20 +75,11 @@ function cjkRunTokens(run) {
   }
   if (trimmed.length < 2) return [];
   if (trimmed.length <= 6) return [trimmed];
-  // Non-overlapping two-character windows: overlapping ones produce crossing bigrams
-  // (`温暖治愈` -> `暖治`) that used to reach the search engine as real queries.
-  const windows = [];
-  let index = 0;
-  while (index + 2 <= trimmed.length) {
-    const window = trimmed.slice(index, index + 2);
-    if ([...window].some((char) => CJK_FILLER_CHARS.has(char))) {
-      index += 1;
-      continue;
-    }
-    windows.push(window);
-    index += 2;
-  }
-  return windows;
+  const parts = trimmed.split(/(响应式|数据分析|工作台|仪表盘|数据表格|控制台|设计系统|电商平台|落地页)/u);
+  const segmenter = new Intl.Segmenter('zh', { granularity: 'word' });
+  const words = parts.flatMap((part, index) => index % 2 ? [part]
+    : [...segmenter.segment(part)].filter(s => s.isWordLike && s.segment.length > 1).map(s => s.segment));
+  return words.filter(word => word !== '响应式').concat(words.includes('响应式') ? ['响应式'] : []);
 }
 
 function tokenizeCJK(text = '') {

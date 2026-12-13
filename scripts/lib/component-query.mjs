@@ -48,6 +48,24 @@ function tokenize(text = '') {
     .filter(Boolean);
 }
 
+// Only expand the request. Candidate IDs and install commands always come from the source.
+const zhAliases = {
+  数据表格: 'data table', 数据表: 'data table', 表格: 'table', 表单: 'form', 对话框: 'dialog',
+  弹窗: 'dialog', 弹出框: 'popover', 搜索框: 'search input', 搜索栏: 'search input', 分页: 'pagination',
+  单选按钮组: 'radio group', 单选框: 'radio', 复选框: 'checkbox', 多选框: 'checkbox',
+  折线图: 'line chart', 柱状图: 'bar chart', 饼图: 'pie chart', 图表: 'chart',
+  日期选择器: 'date picker', 日历: 'calendar', 侧边栏: 'sidebar', 侧栏: 'sidebar', 开关: 'switch',
+  进度条: 'progress', 下拉菜单: 'dropdown menu', 面包屑: 'breadcrumb', 按钮: 'button',
+  输入框: 'input', 标签页: 'tabs', 选项卡: 'tabs', 抽屉: 'drawer', 滑块: 'slider',
+  状态角标: 'badge', 徽章: 'badge', 骨架屏: 'skeleton', 卡片: 'card', 提示框: 'tooltip',
+  导航栏: 'navbar', 筛选: 'filter', 排序: 'sort', 头像: 'avatar', 空状态: 'empty',
+};
+const zhPhrase = new RegExp(Object.keys(zhAliases).sort((a,b) => b.length - a.length).join('|'), 'gu');
+function queryTerms(query) {
+  const expanded = String(query).normalize('NFKC').replace(zhPhrase, word => ' ' + zhAliases[word] + ' ');
+  return [...new Set(tokenize(expanded))];
+}
+
 function normalizedName(value = '') {
   return tokenize(value).join('-');
 }
@@ -93,12 +111,16 @@ function inferCapabilities(item) {
     .map(([capability]) => capability);
 }
 
-export function extractDependencies(source) {
+export function extractDependencies(source, aliases = []) {
   const names = new Set();
   if (typeof source !== 'string') return [];
   for (const match of source.matchAll(IMPORT_SPECIFIER_PATTERN)) {
     const specifier = match[1].trim();
     if (!specifier || specifier.startsWith('.') || specifier.startsWith('/') || specifier.startsWith('node:')) continue;
+    if (/^[@~#]\//.test(specifier) || specifier.startsWith('#') || aliases.some(pattern => {
+      const [prefix, suffix] = pattern.split('*');
+      return suffix === undefined ? specifier === pattern : specifier.startsWith(prefix) && specifier.endsWith(suffix);
+    })) continue;
     const segments = specifier.split('/');
     const name = specifier.startsWith('@')
       ? (segments.length >= 2 ? `${segments[0]}/${segments[1]}` : specifier)
@@ -109,7 +131,7 @@ export function extractDependencies(source) {
   return [...names].sort();
 }
 
-async function readComponentDependencies(absolutePath) {
+async function readComponentDependencies(absolutePath, aliases) {
   try {
     const stats = await fs.stat(absolutePath);
     if (!stats.isFile() || stats.size > MAX_COMPONENT_FILE_BYTES) return [];
@@ -117,7 +139,7 @@ async function readComponentDependencies(absolutePath) {
     return [];
   }
   try {
-    return extractDependencies(await fs.readFile(absolutePath, 'utf8'));
+    return extractDependencies(await fs.readFile(absolutePath, 'utf8'), aliases);
   } catch {
     return [];
   }
@@ -196,7 +218,7 @@ function scoreCandidate(candidate, query, context = {}) {
   const contextualComponents = Array.isArray(context.components)
     ? context.components
     : Array.isArray(context.existingComponents) ? context.existingComponents : [];
-  const existingNames = new Set(contextualComponents.map((item) => normalizedName(item.name ?? item)));
+  const existingNames = context.existingNames ?? new Set(contextualComponents.map((item) => normalizedName(item.name ?? item)));
   if (candidate.inProject || existingNames.has(name)) score += 30;
 
   const detectedFoundation = context.activeFoundation
@@ -211,10 +233,19 @@ function scoreCandidate(candidate, query, context = {}) {
 }
 
 function sortCandidates(candidates, query, context) {
+  const terms = queryTerms(query);
+  const expanded = terms.join(' ');
+  const existingNames = new Set((context.components ?? []).map(item => normalizedName(item.name ?? item)));
+  const scoring = { ...context, existingNames };
   return candidates
-    .filter((candidate) => candidateMatchesQuery(candidate, query))
-    .map((candidate) => ({ ...candidate, relevanceScore: scoreCandidate(candidate, query, context) }))
-    .sort((left, right) => right.relevanceScore - left.relevanceScore || left.name.localeCompare(right.name));
+    .filter(candidate => candidateMatchesQuery(candidate, expanded))
+    .map(candidate => ({
+      ...candidate, relevanceScore: scoreCandidate(candidate, expanded, scoring),
+      match: { terms: terms.filter(term => candidateMatchesQuery(candidate, term)),
+        exact: normalizedName(expanded) === candidate.name },
+    }))
+    .sort((left, right) => Number(right.match.exact) - Number(left.match.exact)
+      || right.relevanceScore - left.relevanceScore || left.id.localeCompare(right.id));
 }
 
 function result({ source, query, status, candidates = [], nextActions = [], warnings = [] }) {
@@ -230,29 +261,44 @@ export async function queryRegistryFile(filePath, query, source = 'shadcn') {
 
 export async function queryProject(root, query) {
   const project = await inspectProject(root);
-  const inspected = project.components.slice(0, MAX_HYDRATED_COMPONENTS);
-  const candidates = await Promise.all(inspected.map(async (component) => {
-    const name = normalizedName(component.name);
-    const dependencies = await readComponentDependencies(path.resolve(project.root, component.path));
-    return {
-      id: `project/${name}`,
-      name,
-      source: 'project',
-      description: component.path,
-      capabilities: inferCapabilities({ name, description: component.path, type: 'project', dependencies }),
-      dependencies,
-      registryDependencies: [],
-      installCommand: null,
-      docsUrl: null,
-      relevanceScore: 0,
-      warnings: [],
-    };
-  }));
-
-  const warnings = [...project.warnings];
-  if (project.components.length > inspected.length) {
-    warnings.push(`Only the first ${MAX_HYDRATED_COMPONENTS} discovered components were inspected; narrow the project root for a complete list.`);
+  const aliases = [];
+  for (const file of ['tsconfig.json', 'jsconfig.json']) {
+    try {
+      const config = await readJsonFile(path.join(project.root, file), { optional: true });
+      aliases.push(...Object.keys(config?.compilerOptions?.paths ?? {}));
+    } catch {
+      project.warnings.push('Could not parse ' + file + ' for path aliases. Check unresolved imports manually.');
+    }
   }
+  const counts = new Map();
+  const index = project.components.map(component => {
+    const name = normalizedName(component.name);
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+    return {
+      name, source: 'project', path: component.path, description: component.path,
+      capabilities: inferCapabilities({ name, description: component.path }),
+      dependencies: [], registryDependencies: [], installCommand: null, docsUrl: null, warnings: [],
+    };
+  });
+  for (const item of index) {
+    item.id = 'project/' + (counts.get(item.name) === 1 && item.name ? item.name : item.path);
+  }
+  // Rank every path first. Fill vacant slots to retain dependency-only matches in smaller projects.
+  const ranked = sortCandidates(index, query, project);
+  const selected = new Map(ranked.slice(0, MAX_HYDRATED_COMPONENTS).map(item => [item.id, item]));
+  for (const item of index) {
+    if (selected.size >= MAX_HYDRATED_COMPONENTS) break;
+    if (!selected.has(item.id)) selected.set(item.id, item);
+  }
+  const candidates = await Promise.all([...selected.values()].map(async item => {
+    const dependencies = await readComponentDependencies(path.resolve(project.root, item.path), aliases);
+    return { ...item, dependencies, capabilities: inferCapabilities({ ...item, dependencies }) };
+  }));
+  const warnings = [...project.warnings];
+  if (index.length > selected.size) {
+    warnings.push(`Ranked ${index.length} filenames; inspected dependencies for ${selected.size}. Narrow the root for complete results.`);
+  }
+  if (!queryTerms(query).length) warnings.push('No recognized search terms. Try a component name or English alias.');
   return result({ source: 'project', query, status: 'ok', candidates: sortCandidates(candidates, query, project), warnings });
 }
 

@@ -57,9 +57,9 @@ function appRouterRoutes(files, rootDirectory) {
     .filter((file) => file.startsWith(prefix))
     .map((file) => ({ file, relative: file.slice(prefix.length) }))
     .map(({ file, relative }) => {
-      const match = relative.match(/^(.*?)(page|route)\.(tsx|ts|jsx|js)$/);
+      const match = relative.match(/^(.*\/)?(page|route)\.(tsx|ts|jsx|js)$/);
       if (!match) return null;
-      const directoryPart = match[1].replace(/\/$/, '');
+      const directoryPart = (match[1] ?? '').replace(/\/$/, '');
       const segments = directoryPart ? directoryPart.split('/') : [];
       const directory = directoryPart ? `${rootDirectory}/${directoryPart}` : rootDirectory;
       const isRouteHandler = match[2] === 'route';
