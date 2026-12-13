@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { parseArgs, printJson } from './lib/cli.mjs';
 import { readJsonFile } from './lib/project-inspector.mjs';
+import { planPolicyErrors } from './lib/plan-policy.mjs';
 import { budgetsFromPlan, inspectBundle } from './lib/bundle-budget.mjs';
 
 const help = `Usage:
@@ -8,7 +9,7 @@ const help = `Usage:
 
   Measures the production build (Next app/pages manifest, or a static asset directory) and
   fails when a route's first-load JS or the shipped CSS exceeds its gzip budget (KB = 1024 B).
-  Budgets declared in designIntent.performanceBudget override the defaults when --plan is given.
+  With --plan, use its declared limits only. Explicit --budget-* options take precedence.
 `;
 
 const numberOption = (value, label, { min = 0, max = 100000 } = {}) => {
@@ -35,12 +36,14 @@ try {
   if (options.help) {
     process.stdout.write(help);
   } else {
-    const planBudgets = options.plan ? budgetsFromPlan(await readJsonFile(options.plan)) : {};
-    const budgets = {
-      routeKb: numberOption(options['budget-route'], '--budget-route') ?? planBudgets.routeKb ?? 250,
-      cssKb: numberOption(options['budget-css'], '--budget-css') ?? planBudgets.cssKb ?? 80,
-      jsKb: numberOption(options['budget-js'], '--budget-js') ?? null,
-    };
+    const plan = options.plan ? await readJsonFile(options.plan) : null;
+    const invalid = planPolicyErrors(plan).find(issue => issue.code === 'invalid-performance-budget');
+    if (invalid) throw new Error(invalid.path + ' ' + invalid.message);
+    const budgets = options.plan ? budgetsFromPlan(plan) : { routeKb: 250, cssKb: 80 };
+    for (const key of ['route','css','js']) {
+      const flag = 'budget-' + key;
+      if (options[flag] !== undefined) budgets[key+'Kb'] = numberOption(options[flag], '--' + flag);
+    }
     const top = Math.round(numberOption(options.top, '--top', { min: 1, max: 50 }) ?? 8);
 
     const report = await inspectBundle({ root: options.root, budgets, top });
@@ -71,16 +74,17 @@ try {
         }
       }
 
-      process.stdout.write(`\nBudgets: route ${budgets.routeKb} KB, CSS ${budgets.cssKb} KB${budgets.jsKb ? `, JS ${budgets.jsKb} KB` : ''}\n`);
+      const limits = Object.entries(budgets).filter(([,n]) => n != null).map(([name,n]) => name+'='+n);
+      process.stdout.write('\nBudgets: ' + (limits.join(', ') || 'none specified') + '\n');
       for (const violation of report.violations) {
         process.stdout.write(`  FAIL ${violation.code}: ${violation.target} is ${violation.actualKb} KB, budget ${violation.limitKb} KB\n`);
       }
-      if (report.violations.length === 0) process.stdout.write('  All budgets met.\n');
+      if (limits.length && !report.violations.length && !report.unmeasured.length) process.stdout.write('  All budgets met.\n');
 
       for (const warning of report.warnings) process.stdout.write(`  warning: ${warning}\n`);
     }
 
-    if (report.violations.length > 0) process.exitCode = 1;
+    if (report.violations.length || report.unmeasured.length) process.exitCode = 1;
   }
 } catch (error) {
   process.stderr.write(`${error.message}\n`);

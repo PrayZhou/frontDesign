@@ -155,6 +155,7 @@ export async function inspectBundle({ root = '.', budgets = {}, top = 8 } = {}) 
     return {
       route: entry.route,
       chunks: js.length,
+      jsBytes: sumByKind(resolved, 'js', 'gzipBytes'),
       jsKb: toKb(sumByKind(resolved, 'js', 'gzipBytes')),
       cssKb: toKb(sumByKind(resolved, 'css', 'gzipBytes')),
       rawKb: toKb(resolved.reduce((total, asset) => total + asset.rawBytes, 0)),
@@ -185,17 +186,19 @@ export async function inspectBundle({ root = '.', budgets = {}, top = 8 } = {}) 
     .map((asset) => ({ file: asset.file, kind: asset.kind, gzipKb: toKb(asset.gzipBytes), rawKb: toKb(asset.rawBytes) }));
 
   const violations = [];
-  for (const route of routes) {
-    if (budgets.routeKb && route.jsKb > budgets.routeKb) {
-      violations.push({ code: 'route-js-budget', target: route.route, actualKb: route.jsKb, limitKb: budgets.routeKb });
+  const unmeasured = [];
+  function compare(code, target, bytes, limitKb) {
+    if (limitKb != null && bytes > limitKb * KB) {
+      violations.push({ code, target, actualKb: bytes / KB, limitKb });
     }
   }
-  if (budgets.cssKb && totals.css.gzipKb > budgets.cssKb) {
-    violations.push({ code: 'css-budget', target: 'all css', actualKb: totals.css.gzipKb, limitKb: budgets.cssKb });
+  if (budgets.routeKb != null && (!routes.length || missingAssets.size || routes.some(route => !route.chunks))) {
+    unmeasured.push('routeKb');
+    warnings.push('First-load JS could not be measured for every route. Shipped totals are separate.');
   }
-  if (budgets.jsKb && totals.js.gzipKb > budgets.jsKb) {
-    violations.push({ code: 'js-budget', target: 'all js', actualKb: totals.js.gzipKb, limitKb: budgets.jsKb });
-  }
+  for (const route of routes) compare('route-js-budget', route.route, route.jsBytes, budgets.routeKb);
+  compare('css-budget', 'all css', sumByKind(allAssets, 'css', 'gzipBytes'), budgets.cssKb);
+  compare('js-budget', 'all js', sumByKind(allAssets, 'js', 'gzipBytes'), budgets.jsKb);
 
   if (detected.source === 'next-pages' && routes.length === 0) {
     warnings.push('The pages manifest had no client entries; check that the build ran in production mode.');
@@ -216,6 +219,7 @@ export async function inspectBundle({ root = '.', budgets = {}, top = 8 } = {}) 
     largest,
     budgets,
     missingAssets: [...missingAssets].sort(),
+    unmeasured,
     violations,
     warnings,
   };

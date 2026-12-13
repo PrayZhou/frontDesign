@@ -4,13 +4,14 @@ import { readJsonFile } from './lib/project-inspector.mjs';
 import { verifyProject } from './lib/verify.mjs';
 
 const help = `Usage:
-  verify.mjs --plan <plan.json> [--root .] [--qa qa] [--baseline qa/baseline] [--locales locales] [--require regression,bundle] [--skip i18n] [--scenarios scenarios.json --run-id id] [--json]
+  verify.mjs --plan <plan.json> [--root .] [--qa qa] [--baseline qa/baseline] [--locales locales] [--require regression,bundle] [--skip i18n] [--scenarios scenarios.json --run-id id] [--strict] [--json]
 
   Runs the close-out checks in one pass: plan validation against the project, then build
   budget, localization pressure, and visual regression. A check whose input is absent is
   reported as skipped unless required. --require and --skip accept comma-separated lists
   and can be repeated. Available checks: plan, bundle, i18n, regression, interaction.
   With --scenarios, read focused results for --run-id or FRONTDESIGN_RUN_ID from <root>/.frontdesign/runs.
+  --strict blocks plan warnings and unmeasured budget targets. --require also blocks missing inputs.
   Exit 0 on success (including warnings), 1 on check failure, 2 on invalid options or input.
 `;
 
@@ -29,6 +30,7 @@ try {
     require: { type: 'string', repeatable: true },
     scenarios: { type: 'string' },
     'run-id': { type: 'string' },
+    strict: { type: 'boolean' },
     json: { type: 'boolean' },
     help: { type: 'boolean' },
   });
@@ -47,6 +49,7 @@ try {
       scenarios: options.scenarios ? await readJsonFile(options.scenarios) : undefined,
       buildId: process.env.FRONTDESIGN_BUILD_ID ?? process.env.GITHUB_SHA ?? null,
       runId: options['run-id'] ?? process.env.FRONTDESIGN_RUN_ID,
+      strict: options.strict,
       skip: checkNames(options.skip),
       require: checkNames(options.require),
     });
@@ -72,6 +75,7 @@ try {
         } else if (check.id === 'bundle') {
           const largest = check.largestRouteKb === null ? 'n/a' : `${check.largestRouteKb} KB`;
           process.stdout.write(`${label} ${check.source}, ${check.routes} route(s), largest route ${largest}\n`);
+          for (const warning of check.warnings) process.stdout.write('        ' + warning + '\n');
           for (const violation of check.violations) {
             process.stdout.write(`        ${violation.code}: ${violation.target} is ${violation.actualKb} KB, budget ${violation.limitKb} KB\n`);
           }

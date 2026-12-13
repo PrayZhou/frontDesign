@@ -40,6 +40,7 @@ export async function verifyProject({
   baseline = 'qa/baseline',
   locales = 'locales',
   skip = [],
+  strict = false,
   require: requiredIds = [],
 } = {}) {
   const skipped = checkSet('skip', skip);
@@ -60,7 +61,7 @@ export async function verifyProject({
     const result = validateComponentPlan(plan, { project });
     checks.push({
       id: 'plan',
-      status: result.valid ? (result.warnings.length ? 'warn' : 'pass') : 'fail',
+      status: result.valid ? (result.warnings.length ? (strict ? 'fail' : 'warn') : 'pass') : 'fail',
       summary: result.summary,
       errors: result.errors,
       warnings: result.warnings,
@@ -78,7 +79,11 @@ export async function verifyProject({
     } else {
       checks.push({
         id: 'bundle',
-        status: bundle.violations.length ? 'fail' : 'pass',
+        status: bundle.violations.length || (bundle.unmeasured.length && (strict || required.has('bundle')))
+          ? 'fail' : bundle.unmeasured.length ? 'warn' : 'pass',
+        budgets: bundle.budgets,
+        totals: bundle.totals,
+        unmeasured: bundle.unmeasured,
         source: bundle.source,
         routes: bundle.routes.length,
         largestRouteKb: bundle.routes[0]?.jsKb ?? null,
