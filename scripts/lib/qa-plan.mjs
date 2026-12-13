@@ -255,6 +255,13 @@ export function renderQaMarkdown(qa) {
     '',
   );
 
+  for (const page of qa.context ?? []) {
+    lines.push('## Project decisions for ' + page.route, '');
+    for (const item of page.effective) lines.push(checkboxLine(item.key + ' — ' + item.value + ' (' + item.source + ')'));
+    for (const item of page.stale) lines.push(checkboxLine('Recheck ' + item.key + ' — ' + item.reason));
+    lines.push('');
+  }
+
   if (qa.composition) {
     lines.push('## Composition review', '',
       checkboxLine('First read — ' + qa.composition.firstRead),

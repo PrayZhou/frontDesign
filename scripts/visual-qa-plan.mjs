@@ -2,6 +2,7 @@
 import { promises as fs } from 'node:fs';
 import { parseArgs, printJson } from './lib/cli.mjs';
 import { inspectProject, readJsonFile } from './lib/project-inspector.mjs';
+import { readDecisions, resolveContext } from './lib/design-context.mjs';
 import { buildQaPlan, renderPlaywrightSpec, renderQaMarkdown } from './lib/qa-plan.mjs';
 
 const help = `Usage:
@@ -37,6 +38,10 @@ try {
     const plan = await readJsonFile(options.file);
     const project = options.root ? await inspectProject(options.root) : undefined;
     const qa = buildQaPlan(plan, { designTokens: project?.designTokens, routes: options.route });
+    if (project?.designSources.includes('.frontdesign/context.json')) {
+      const rows = await readDecisions(project.root);
+      qa.context = qa.routes.map(route => resolveContext(rows,project,route));
+    }
     const output = options.emit === 'playwright' ? renderPlaywrightSpec(qa) : renderQaMarkdown(qa);
 
     if (options.out) await fs.writeFile(options.out, output, 'utf8');

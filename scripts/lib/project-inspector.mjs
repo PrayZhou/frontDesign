@@ -12,6 +12,8 @@ const IGNORED_DIRECTORIES = new Set([
   '.turbo',
   '.vite',
   '.agents',
+  '.work-view',
+  '.frontdesign',
   '.superpowers',
   '__tests__',
   'coverage',
@@ -347,8 +349,15 @@ export async function inspectProject(root) {
     : framework.primary || Object.keys(packageJson).length ? 'medium'
       : 'low';
 
+  const designSources = ['DESIGN.md','PRODUCT.md'].filter(file => fileNames.includes(file));
+  try {
+    if ((await fs.lstat(path.join(resolvedRoot,'.frontdesign','context.json'))).isFile()) designSources.push('.frontdesign/context.json');
+  } catch (error) {
+    if (error.code !== 'ENOENT') warnings.push('Could not inspect design context: ' + error.message);
+  }
   return {
     root: resolvedRoot,
+    designSources,
     framework,
     packageManager: await detectPackageManager(resolvedRoot, packageJson),
     styling,
