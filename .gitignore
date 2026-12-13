@@ -19,8 +19,25 @@ build/
 out/
 coverage/
 
-# Local QA runs and Playwright reports
+# Local browser experiments and behavior evaluations
+/checks/
+/evals/
+/scripts/evaluate.mjs
+/scripts/lib/evaluation.test.mjs
+/scripts/lib/fixtures/interactions.json
+/scripts/lib/fixtures/queue.html
+/scripts/lib/fixtures/retry.html
+
+# Local skill package, design reviews and evaluation results
 .work-view/
+/component-driven-frontend.zip
+/.frontdesign/
+/review.html
+/trials.json
+
+# Generated QA files and Playwright reports
+/interaction.md
+/interaction.spec.mjs
 /qa.md
 /qa.spec.ts
 /qa/
