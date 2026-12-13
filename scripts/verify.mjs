@@ -4,12 +4,13 @@ import { readJsonFile } from './lib/project-inspector.mjs';
 import { verifyProject } from './lib/verify.mjs';
 
 const help = `Usage:
-  verify.mjs --plan <plan.json> [--root .] [--qa qa] [--baseline qa/baseline] [--locales locales] [--require regression,bundle] [--skip i18n] [--json]
+  verify.mjs --plan <plan.json> [--root .] [--qa qa] [--baseline qa/baseline] [--locales locales] [--require regression,bundle] [--skip i18n] [--scenarios scenarios.json --run-id id] [--json]
 
   Runs the close-out checks in one pass: plan validation against the project, then build
   budget, localization pressure, and visual regression. A check whose input is absent is
   reported as skipped unless required. --require and --skip accept comma-separated lists
-  and can be repeated. Available checks: plan, bundle, i18n, regression.
+  and can be repeated. Available checks: plan, bundle, i18n, regression, interaction.
+  With --scenarios, read focused results for --run-id or FRONTDESIGN_RUN_ID from <root>/.frontdesign/runs.
   Exit 0 on success (including warnings), 1 on check failure, 2 on invalid options or input.
 `;
 
@@ -26,6 +27,8 @@ try {
     locales: { type: 'string', default: 'locales' },
     skip: { type: 'string', repeatable: true },
     require: { type: 'string', repeatable: true },
+    scenarios: { type: 'string' },
+    'run-id': { type: 'string' },
     json: { type: 'boolean' },
     help: { type: 'boolean' },
   });
@@ -41,6 +44,9 @@ try {
       qa: options.qa,
       baseline: options.baseline,
       locales: options.locales,
+      scenarios: options.scenarios ? await readJsonFile(options.scenarios) : undefined,
+      buildId: process.env.FRONTDESIGN_BUILD_ID ?? process.env.GITHUB_SHA ?? null,
+      runId: options['run-id'] ?? process.env.FRONTDESIGN_RUN_ID,
       skip: checkNames(options.skip),
       require: checkNames(options.require),
     });
@@ -77,6 +83,9 @@ try {
           for (const error of check.parseErrors.slice(0, 4)) {
             process.stdout.write(`        locale-input ${error}\n`);
           }
+        } else if (check.id === 'interaction') {
+          process.stdout.write(`        ${check.passed}/${check.total} outcomes passed, ${check.missing.length} unmeasured\n`);
+          for (const issue of [...check.failed,...check.missing]) process.stdout.write(`        ${issue.id} ${issue.reason}\n`);
         } else if (check.id === 'regression') {
           process.stdout.write(`${label} ${check.summary.passed} passed, ${check.summary.failed} failed, ${check.summary.missing} missing, ${check.summary.added} new\n`);
           for (const failure of check.failures.slice(0, 4)) {

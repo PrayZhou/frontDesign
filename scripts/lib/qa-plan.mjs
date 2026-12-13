@@ -1,8 +1,11 @@
+import { buildInteractions } from './interactions.mjs';
+import { parseViewports, planPolicyErrors, routeIds } from './plan-policy.mjs';
 import { isReadingPurpose, visualIntentErrors } from './visual-intent.mjs';
-import { LEVELS, checkContrast, deriveTokenPairs, resolveColorReference } from './contrast.mjs';
+import { themeSets, LEVELS, checkContrast, deriveTokenPairs, resolveColorReference } from './contrast.mjs';
+import { DEFAULT_STATES } from './qa-playwright.mjs';
+export { renderPlaywrightSpec } from './qa-playwright.mjs';
 
 const DEFAULT_VIEWPORTS = ['1440x900', '834x1112', '390x844', '320'];
-const DEFAULT_STATES = ['loading', 'empty', 'error', 'success'];
 
 const GLOBAL_CHECKS = [
   'The first viewport has one obvious focal point; the primary task is identifiable without reading every label.',
@@ -105,7 +108,15 @@ function evaluateContrastEntries(entries, level) {
 }
 
 function buildContrastPairs(designIntent, designTokens) {
-  const variables = Array.isArray(designTokens?.variables) ? designTokens.variables : [];
+  const level = designIntent.contrastLevel === 'AAA' ? 'AAA' : 'AA';
+  const pairs = themeSets(designTokens).flatMap(({name, variables}) =>
+    contrastForTheme(designIntent, variables).map(pair => ({
+      ...pair, theme: name, label: name === 'default' ? pair.label : '[' + name + '] ' + pair.label,
+    })));
+  return { level, pairs: pairs.sort((a,b) => Number(a.pass) - Number(b.pass)) };
+}
+
+function contrastForTheme(designIntent, variables) {
   const level = designIntent.contrastLevel === 'AAA' ? 'AAA' : 'AA';
   const entries = [];
   const seen = new Set();
@@ -127,50 +138,24 @@ function buildContrastPairs(designIntent, designTokens) {
     });
   }
 
-  return { level, pairs: evaluateContrastEntries(entries, level) };
+  return evaluateContrastEntries(entries, level);
 }
 
-function viewportName(width) {
-  if (width >= 1200) return 'desktop';
-  if (width >= 768) return 'tablet';
-  if (width >= 360) return 'mobile';
-  return 'narrow';
-}
-
-function parseViewports(values) {
-  const parsed = [];
-  const used = new Set();
-  for (const value of values) {
-    // Accepts "1440x900", "1440×900", and a bare "320" (a narrow width is still a target).
-    const match = String(value).match(/^(\d+)\s*(?:[x×]\s*(\d+))?$/i);
-    const width = Number(match?.[1] ?? 0);
-    const height = Number(match?.[2] ?? 800);
-    const fallback = { name: 'desktop', width: 1440, height: 900 };
-    const candidate = match && width > 0 && height > 0 ? { name: viewportName(width), width, height } : fallback;
-    let name = candidate.name;
-    let suffix = 2;
-    while (used.has(name)) {
-      name = `${candidate.name}-${suffix}`;
-      suffix += 1;
-    }
-    used.add(name);
-    parsed.push({ ...candidate, name });
-  }
-  return parsed;
-}
-
-export function buildQaPlan(plan, { designTokens, routes } = {}) {
+export function buildQaPlan(plan, { designTokens, routes, scenarios } = {}) {
   const document = isRecord(plan) ? plan : {};
   const designIntent = isRecord(document.designIntent) ? document.designIntent : {};
-  const errors = visualIntentErrors(designIntent);
-  if (errors.length) throw new Error(errors.map(error => error.path + ': ' + error.message).join('\n'));
+  const errors = [...visualIntentErrors(designIntent), ...planPolicyErrors(document)];
+  if (errors.length) throw new Error(errors.map(error => error.code + ' ' + error.path + ': ' + error.message).join('\n'));
   const emotion = isRecord(designIntent.emotionalIntent) ? designIntent.emotionalIntent : null;
   const reading = isReadingPurpose(designIntent.purpose);
   const standalone = Boolean(designIntent.purpose) && document.version === undefined && document.foundation === undefined;
   const targets = isRecord(designIntent.visualQaTargets) ? designIntent.visualQaTargets : {};
 
-  const viewports = strings(targets.viewports).length ? strings(targets.viewports) : [...DEFAULT_VIEWPORTS];
-  const inspectedRoutes = strings(routes).length ? strings(routes) : ['/'];
+  const interactions = scenarios === undefined ? null : buildInteractions(plan, scenarios);
+  if (interactions && routes?.length) throw new Error('Use scenario routes without --route.');
+  const viewports = interactions ? [...new Set(interactions.cases.map(c => c.width + 'x' + c.height))]
+    : strings(targets.viewports).length ? strings(targets.viewports) : [...DEFAULT_VIEWPORTS];
+  const inspectedRoutes = interactions ? [...new Set(interactions.cases.map(c => c.route))] : strings(routes).length ? strings(routes) : ['/'];
   const regions = (Array.isArray(document.regions) ? document.regions : [])
     .filter(isRecord)
     .map(normalizeRegion);
@@ -221,6 +206,9 @@ export function buildQaPlan(plan, { designTokens, routes } = {}) {
     density: text(designIntent.density),
     viewports,
     routes: inspectedRoutes,
+    interactions,
+    sizes: parseViewports(viewports),
+    routeIds: routeIds(inspectedRoutes),
     states: stateCoverage,
     regions,
     contrastLevel: contrast.level,
@@ -262,6 +250,14 @@ export function renderQaMarkdown(qa) {
     lines.push('');
   }
 
+  if (qa.interactions) {
+    lines.push('## Interaction outcomes', '');
+    for (const item of qa.interactions.cases) {
+      lines.push(checkboxLine(`${item.id} · ${item.route} · ${item.action.key} on ${item.action.name} → ${item.expect.role} “${item.expect.name}”`
+        + (item.restore ? ' → Escape returns focus' : '')));
+    }
+    lines.push('', 'The focused spec measures only these outcomes. Other review items need separate evidence.', '');
+  }
   if (qa.composition) {
     lines.push('## Composition review', '',
       checkboxLine('First read — ' + qa.composition.firstRead),
@@ -279,7 +275,10 @@ export function renderQaMarkdown(qa) {
   }
 
   lines.push('## Review targets', '');
-  for (const viewport of qa.viewports) lines.push(checkboxLine(viewport));
+  for (const [i, viewport] of qa.viewports.entries()) {
+    const size = qa.sizes[i];
+    lines.push(checkboxLine(viewport + (viewport === size.width + 'x' + size.height ? '' : ' (' + size.width + 'x' + size.height + ')')));
+  }
   if (qa.reviewType === 'brief') {
     lines.push('', 'Record which views were available. Proposed checks may be left open.');
   } else {
@@ -370,117 +369,6 @@ export function renderQaMarkdown(qa) {
   lines.push('~~~', '');
 
   return `${lines.join('\n').trimEnd()}\n`;
-}
-
-export function renderPlaywrightSpec(qa) {
-  const viewports = parseViewports(qa.viewports);
-  const regions = qa.regions.map((region) => region.id);
-  const routes = strings(qa.routes).length ? strings(qa.routes) : ['/'];
-  const asyncStates = qa.states.filter((state) => DEFAULT_STATES.includes(state));
-  const lines = [];
-
-  lines.push('/* Generated by component-driven-frontend from the approved Component Plan.');
-  lines.push(' * It automates only the repeatable parts of the rendered review; qa.md holds the rest.');
-  lines.push(" * Requires the project's own @playwright/test install — nothing is installed here. */");
-  lines.push("import { createRequire } from 'node:module';");
-  lines.push("import { test, expect } from '@playwright/test';");
-  lines.push('');
-  lines.push(`const ROUTES = ${JSON.stringify(routes)};`);
-  lines.push(`const PRIMARY_ACTION = ${JSON.stringify(qa.primaryAction || '')};`);
-  lines.push('');
-  lines.push("const slug = (route) => route.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'root';");
-  lines.push('');
-  lines.push('const VIEWPORTS = [');
-  for (const viewport of viewports) {
-    lines.push(`  { name: ${JSON.stringify(viewport.name)}, width: ${viewport.width}, height: ${viewport.height} },`);
-  }
-  lines.push('];');
-  lines.push('');
-  lines.push(`const REGIONS = ${JSON.stringify(regions)};`);
-  lines.push('');
-
-  lines.push(`test.describe(${JSON.stringify(`visual qa — ${qa.product || 'approved page'}`)}, () => {`);
-  lines.push('  for (const route of ROUTES) {');
-  lines.push('    test.describe(route, () => {');
-  lines.push('      for (const viewport of VIEWPORTS) {');
-  lines.push('        test.describe(viewport.name, () => {');
-  lines.push('          test.use({ viewport: { width: viewport.width, height: viewport.height } });');
-  lines.push('');
-  lines.push("          test('renders without page-level horizontal overflow', async ({ page }) => {");
-  lines.push('            await page.goto(route);');
-  lines.push("            await page.waitForLoadState('networkidle');");
-  lines.push('            const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);');
-  lines.push("            expect(overflow, 'no page-level horizontal overflow').toBeLessThanOrEqual(1);");
-  lines.push('            await page.screenshot({ path: `qa/${slug(route)}-${viewport.name}.png`, fullPage: true });');
-  lines.push('          });');
-  lines.push('');
-  lines.push('          for (const region of REGIONS) {');
-  lines.push('            test(`region ${region} stays inside the viewport`, async ({ page }) => {');
-  lines.push('              await page.goto(route);');
-  lines.push('              // Give each region wrapper `data-qa-region="<id>"` so this assertion can run.');
-  lines.push('              const box = page.locator(`[data-qa-region="${region}"]`);');
-  lines.push('              await expect(box).toHaveCount(1);');
-  lines.push('              const overflow = await box.evaluate((element) => element.scrollWidth - element.clientWidth);');
-  lines.push("              expect(overflow, 'region must not scroll horizontally').toBeLessThanOrEqual(1);");
-  lines.push('            });');
-  lines.push('          }');
-  if (qa.primaryAction || !isReadingPurpose(qa.purpose)) lines.push(`
-          test('keyboard path reaches the primary action', async ({ page }) => {
-            test.skip(!PRIMARY_ACTION, 'Declare designIntent.primaryAction to check keyboard access.');
-            await page.goto(route);
-            const name = { name: PRIMARY_ACTION, exact: true };
-            const action = page.getByRole('button', name).or(page.getByRole('link', name));
-            await expect(action).toHaveCount(1);
-            await expect(action).toBeVisible();
-            await expect.poll(async () => {
-              await page.keyboard.press('Tab');
-              return action.evaluate(element => element.matches(':focus'));
-            }, { message: 'Tab must reach the named primary action', timeout: 8000, intervals: [10] }).toBe(true);
-            await expect(action).toBeFocused();
-          });`);
-  lines.push(`
-          test('axe scan', async ({ page }, testInfo) => {
-            const projectRequire = createRequire(testInfo.file);
-            try {
-              projectRequire.resolve('@axe-core/playwright');
-            } catch (error) {
-              if (!(error instanceof Error && 'code' in error && error.code === 'MODULE_NOT_FOUND'
-                && error.message.startsWith("Cannot find module '@axe-core/playwright'"))) throw error;
-              test.skip(true, 'Install @axe-core/playwright in the project to enable scanning.');
-              return;
-            }
-            const { AxeBuilder } = projectRequire('@axe-core/playwright');
-            await page.goto(route);
-            const { violations } = await new AxeBuilder({ page }).analyze();
-            expect(violations).toEqual([]);
-          });`);
-  lines.push('        });');
-  lines.push('      }');
-  lines.push('');
-
-  if (asyncStates.length) {
-    lines.push(`      for (const state of ${JSON.stringify(asyncStates)}) {`);
-    lines.push('        test(`state ${state} preserves geometry`, async ({ page }) => {');
-    lines.push("          // TODO: drive the owning region into this state with the project's own fixtures.");
-    lines.push('          await page.goto(route);');
-    lines.push("          test.skip(true, `provide a fixture for the ${state} state`);");
-    lines.push('        });');
-    lines.push('      }');
-    lines.push('');
-  }
-
-  lines.push("      test('reduced motion keeps state and feedback', async ({ page }) => {");
-  lines.push("        await page.emulateMedia({ reducedMotion: 'reduce' });");
-  lines.push('        await page.goto(route);');
-  lines.push('        await page.screenshot({ path: `qa/${slug(route)}-reduced-motion.png`, fullPage: true });');
-  lines.push('      });');
-  lines.push('');
-  lines.push('    });');
-  lines.push('  }');
-  lines.push('});');
-  lines.push('');
-
-  return lines.join('\n');
 }
 
 export { DEFAULT_VIEWPORTS };

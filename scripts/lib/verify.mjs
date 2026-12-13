@@ -1,3 +1,4 @@
+import { verifyInteractions } from './interactions.mjs';
 import { realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { budgetsFromPlan, inspectBundle } from './bundle-budget.mjs';
@@ -7,7 +8,7 @@ import { validateComponentPlan } from './plan-validator.mjs';
 import { inspectProject } from './project-inspector.mjs';
 import { compareCaptures } from './visual-regression.mjs';
 
-const checkIds = ['plan', 'bundle', 'i18n', 'regression'];
+const checkIds = ['plan', 'bundle', 'i18n', 'regression', 'interaction'];
 
 function checkSet(option, ids) {
   if (!Array.isArray(ids)) throw new Error(`--${option} expects a list of check names.`);
@@ -31,6 +32,9 @@ async function captureDirectory(root, directory) {
 
 export async function verifyProject({
   plan,
+  scenarios,
+  runId,
+  buildId,
   root = '.',
   qa = 'qa',
   baseline = 'qa/baseline',
@@ -129,6 +133,11 @@ export async function verifyProject({
         failures,
       });
     }
+  }
+
+  if (!skipped.has('interaction') && (scenarios !== undefined || required.has('interaction'))) {
+    checks.push(scenarios === undefined ? missingInput('interaction', 'provide --scenarios with the expected outcomes')
+      : await verifyInteractions({plan,root:resolvedRoot,scenarios,runId,buildId}));
   }
 
   const summary = { pass: 0, warn: 0, fail: 0, skipped: 0 };

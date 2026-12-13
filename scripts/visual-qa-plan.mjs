@@ -9,6 +9,7 @@ const help = `Usage:
   visual-qa-plan.mjs --file <plan-or-brief.json> [--root <project>] [--route /path] [--out <qa.md>] [--json]
   visual-qa-plan.mjs --file <plan-or-brief.json> --root <project> --emit playwright --out <qa.spec.ts> [--route /path]
 
+  --scenarios <path>  emit focused interaction tests from a scenario manifest, with per-route targets
   --file <path>       component plan or a framework-independent design brief with designIntent
   --root <project>    add contrast pairs derived from the project's theme tokens
   --route <path>      route to review; repeat for every page in the shell (default: /)
@@ -19,6 +20,7 @@ const EMITTERS = new Set(['markdown', 'playwright']);
 
 try {
   const options = parseArgs(process.argv.slice(2), {
+    scenarios: { type: 'string' },
     file: { type: 'string' },
     root: { type: 'string' },
     route: { type: 'string', repeatable: true },
@@ -37,7 +39,8 @@ try {
   } else {
     const plan = await readJsonFile(options.file);
     const project = options.root ? await inspectProject(options.root) : undefined;
-    const qa = buildQaPlan(plan, { designTokens: project?.designTokens, routes: options.route });
+    const scenarios = options.scenarios ? await readJsonFile(options.scenarios) : undefined;
+    const qa = buildQaPlan(plan, { scenarios, designTokens: project?.designTokens, routes: options.route });
     if (project?.designSources.includes('.frontdesign/context.json')) {
       const rows = await readDecisions(project.root);
       qa.context = qa.routes.map(route => resolveContext(rows,project,route));
