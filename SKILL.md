@@ -1,6 +1,6 @@
 ---
 name: component-driven-frontend
-description: Use when designing, critiquing, or implementing a web interface where content hierarchy, composition, visual direction, 3D interaction, motion, or responsive behavior needs judgment. Applies to product tools, portfolios, editorial pages, and existing design systems across frontend stacks.
+description: Use when designing, critiquing, or implementing a web interface where content hierarchy, composition, visual direction, 3D interaction, motion, or responsive behavior needs judgment. Applies to product tools, portfolios, editorial pages, and existing design systems across frontend stacks. Includes screenshot feedback and preserving approved design decisions across pages. Skip exact-value substitutions and logic-only debugging.
 ---
 
 # Component-Driven Frontend
@@ -16,6 +16,8 @@ Start with the visitor’s purpose and the material they have to work with. A su
 | Implement or revise | Inspect the project, retain the approved direction, and implement using its stack, tokens and components. Develop a composition first if the brief is open. | The working change and evidence from the relevant rendered viewport and interaction. |
 
 For a bounded visual edit, inspect the affected element and check its state in context. A tone correction can be just as small: change the exact line, crop, pause or feedback that makes the encounter feel mechanical. Use the project’s normal workflow for exact-value edits and logic defects. The skill’s component-plan scripts target React component work. Design and critique require only the brief or visible surface.
+
+For follow-up work, read the applicable brand guidance, existing DESIGN.md and previously approved decisions before making a new choice. Keep page exceptions local. See [design context](references/design-context.md) for scoped decisions, matched PNG comparisons and checking repeated compositions. Save decisions only when the user wants the project to remember them.
 
 ## Make the editorial decision
 
@@ -59,7 +61,7 @@ Treat a request for “more feeling” as permission to exercise judgment. Prese
 
 - **HTML, Vue, Svelte or another frontend stack.** Follow the project’s native patterns and tests. A static feature may consist of semantic sections, figures and typography alone. Inspect the available sources before naming a component.
 - **React component work.** Follow the [component implementation route](references/component-implementation.md) for project inspection, source verification, the version 1 component plan, accessibility, dependency policy and rendered CI checks. Keep the existing foundation. A migration or destructive replacement needs specific authorization.
-- **Rendered QA.** Apply [visual QA](references/visual-qa.md) to the surface actually available. With a runnable page, check desktop and mobile and exercise its real controls. With a single supplied screenshot, report observations at that size and label other behavior as unverified.
+- **Rendered QA.** Apply [visual QA](references/visual-qa.md) to the surface actually available. With a runnable page, check desktop and mobile and exercise its real controls. For a critical action, verify the result as well as reachability. Use host tests or [focused interaction checks](references/interaction-checks.md) to check the correct object, state transition and focus return. With a single supplied screenshot, report observations at that size and label other behavior as unverified.
 
 A short visual brief can be written in prose. When a generated checklist helps, give `visual-qa-plan.mjs` a JSON file with `designIntent.product`, `coreTask`, `purpose` (`act`, `understand`, or `explore`), and optionally `composition` containing `firstRead`, `readingOrder` and `tradeoff`. The same optional fields work in existing component plans. Run from the skill directory:
 

@@ -18,9 +18,11 @@ The repeatable half of the review can be automated without installing anything:
 node .agents/skills/component-driven-frontend/scripts/visual-qa-plan.mjs --file <plan.json> --root . --emit playwright --out qa.spec.ts
 ```
 
-At each viewport the spec checks document and region overflow, presses Tab until the primary action receives focus, and runs axe when the project has `@axe-core/playwright` installed. Set `designIntent.primaryAction` to the exact accessible name of one visible button or link on the route. A reading or exploration brief without a primary control omits the primary-action test. A declared primary action still gets a keyboard test. Older plans without an action and scans without an installed axe package are reported as skipped. An unreachable declared action or an axe violation fails the test. Multiple routes with different actions need route-specific locators in the emitted spec. Region assertions expect `data-qa-region="<id>"` on each wrapper.
+At each viewport the spec checks document and region overflow, presses Tab until the primary action receives focus, and runs axe when the project has `@axe-core/playwright` installed. Set `designIntent.primaryAction` to the exact accessible name of one visible button or link on the route. A reading or exploration brief without a primary control omits the primary-action test. A declared primary action still gets a keyboard test. Older plans without an action and scans without an installed axe package are reported as skipped. An unreachable declared action or an axe violation fails the test. The generic skeleton assumes shared regions and actions. For different tasks per route, generate [focused interaction checks](interaction-checks.md) alongside it. Use independent generic checklists for pages with different region sets. Region assertions expect `data-qa-region="<id>"` on each wrapper.
 
 The spec also captures reduced motion and leaves async-state geometry tests skipped until the project supplies fixtures. Use the checklist to review visual hierarchy, state feedback, and zoom.
+
+When comparing two designs, use [matched frames](design-context.md#compare-matched-frames). Keep screenshot differences, observed task outcomes, and human judgments separate. A matching first frame cannot prove that the correct detail opened.
 
 ## Contrast from tokens
 
@@ -32,6 +34,8 @@ node .agents/skills/component-driven-frontend/scripts/check-contrast.mjs --root 
 ```
 
 `--list` derives the pairs the theme implies (`*-foreground` on its base surface, text on each surface, borders as UI boundaries). Text needs 4.5:1, large text and UI boundaries 3:1; `--level AAA` raises text to 7:1. The checker accepts hex, `rgb()`, `hsl()`, `oklab()`, and `oklch()`; resolve `color-mix()` to a concrete value first, and composite translucent surfaces over their real backdrop. A failing pair is a design finding to fix, not a threshold to lower.
+
+The inspector keeps default, .light, .dark and named data-theme values separately, including simple var aliases. It does not reconstruct all CSS cascade rules, media queries, runtime styles or alpha compositing. Recheck actual rendered colors for these cases.
 
 A border pair that fails 3:1 matters only when the border is the only thing defining a control's boundary; decorative hairlines are exempt from non-text contrast. Record that decision in the review instead of silently ignoring the row.
 

@@ -81,6 +81,8 @@ Command paths below assume the skill is installed at `.agents/skills/component-d
    node .agents/skills/component-driven-frontend/scripts/query-components.mjs --source aceternity --query 'background' --root . --json
    ```
 
+   Chinese terms such as `数据表格` and `对话框` can be used directly for local discovery. Inspect the returned path, match terms and dependencies. Search spans discovered filenames before the source-read limit. Check path aliases and actual exports before using a candidate.
+
    Treat `requires-command` as an unexecuted next action, not evidence of availability. When the candidate space is still open, run the component channel first and read [inspiration search](inspiration-search.md) for the tiered source list:
 
    ```bash
@@ -131,6 +133,8 @@ Command paths below assume the skill is installed at `.agents/skills/component-d
    ```
 
    `qa.md` expands every region, state, viewport, accessibility contract, data question, success criterion, contrast pair, and emotional question. `--emit playwright` writes an optional spec skeleton that relies on the project's own Playwright install; `--route` repeats once per page in the shell, and `data-qa-region` attributes make its region assertions runnable. Contrast is decided from token values rather than by eye: fix failing pairs before claiming the page is done. After an approved review, refresh the baseline with `visual-regression.mjs --update`; a changed canvas size always fails, and a capture with no baseline is reported as new. When the page is localized, `i18n-stress` checks missing keys, placeholder parity, and expansion against the baseline locale. Finally, measure the production build: per-route first-load JS and shipped CSS are compared with the budget declared in the plan, and a violation is a design finding. `verify.mjs` runs the close-out checks in one pass — plan validation, build budget, localization, and regression — and reports an absent optional input as skipped. In CI, pass the applicable check names with `--require bundle,regression,i18n` to fail the job if a required input is missing. Work through the checklist, answer each success criterion explicitly, and compare output against the Design Intent and Component Plan before iterating.
+
+For pages with distinct actions, use [focused scenarios](interaction-checks.md). Include `--scenarios` and `--require interaction` in the final check. Use `--strict` to block plan warnings and unmeasured budget targets. Keep the required checks explicit. A static directory alone cannot establish route-level first-load size.
 
 ## Stop points
 

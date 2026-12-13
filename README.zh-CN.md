@@ -55,6 +55,25 @@
 完整操作说明见 [`SKILL.md`](SKILL.md)。详细领域指导位于
 [`references/`](references/)，确定性脚本和校验工具位于 [`scripts/`](scripts/)。
 
+## 安装与快速使用
+
+在宿主项目根目录下，将本仓库的 `SKILL.md`、`references/`、`schemas/` 和 `scripts/` 放进 `.agents/skills/component-driven-frontend/`。使用压缩包时直接解压到 `.agents/skills/`。核心工具只需要 Node.js，CI 使用 Node 24。只做截图评审或方案设计时可直接使用说明。
+
+```bash
+skill=.agents/skills/component-driven-frontend
+node "$skill/scripts/inspect-project.mjs" --root . --json
+node "$skill/scripts/query-components.mjs" --source project --query 数据表格 --root . --json
+node "$skill/scripts/design-context.mjs" --root . --route /orders --json
+```
+
+| 场景 | 操作 |
+| --- | --- |
+| 延续项目风格 | 读取已有 DESIGN.md 和已确认的决定。先用 `design-context.mjs --propose decisions.json` 预览，确认后加 `--apply`。支持页面特例、冲突提示、Token 值及组件路径复核。[上下文与样例](references/design-context.md) |
+| 比较两套方案 | `compare-designs.mjs --file comparison.json --out review.html` 生成可离线切换屏宽和方案的对照页。使用同一内容和尺寸的 PNG。[输入格式](references/design-context.md#compare-matched-frames) |
+| 按页面验证真实操作 | 使用 [交互场景](references/interaction-checks.md) 和宿主的 Playwright，核对目标、键盘路径、弹窗关闭和焦点返回。通过 `--scenarios` 与 `--require interaction` 汇总本轮结果 |
+
+下文使用仓库根目录作为执行位置。已安装到项目时，给脚本路径加上 `$skill/` 前缀，`--root` 指向需要检查的宿主。
+
 ## 目录结构
 
 ```text
@@ -127,7 +146,7 @@ node scripts/check-contrast.mjs --root . --pairs 'foreground:background,muted-fo
 node scripts/verify.mjs --plan plan.json --root . --require bundle,regression,i18n --json
 ```
 
-`--require` 可选 `plan`、`bundle`、`i18n`、`regression`，支持逗号分隔或重复传入。缺少必检输入或检查失败时退出码为 1，仅有警告时为 0。未知检查名、空名称或与 `--skip` 冲突时为 2。视觉回归列为必检后，每张新截图都需要对应基线。体积检查列为必检后，需要可测量的 JS 或 CSS，以及已检查路由所引用的资源文件。
+`--require` 可选 `plan`、`bundle`、`i18n`、`regression`、`interaction`，支持逗号分隔或重复传入。缺少必检输入或检查失败时退出码为 1，默认仅有警告时为 0。加上 `--strict` 后，计划警告和未测的预算指标也会阻断验收。未知检查名、空名称或与 `--skip` 冲突时为 2。视觉回归列为必检后，每张新截图都需要对应基线。体积检查列为必检后，需要可测量的 JS 或 CSS，以及已检查路由所引用的资源文件。若声明了路由首载预算，只有静态文件总量会被标为未测，必检时失败。传入 `--plan` 的预算命令只应用明确声明的限制，命令行参数优先。
 
 独立多语言命令和总验收共用目录读取逻辑。`en.json` 的键保留原名，`en/common.json` 中的 `save` 对应 `common.save`，`zh/admin/forms.json` 中的 `save` 对应 `admin.forms.save`。平铺和分目录格式可以共存，同一语言的两个文件定义相同键时，错误会给出键名和双方路径。
 
@@ -145,8 +164,8 @@ node scripts/bundle-budget.mjs --root . --plan plan.json
 `inspect-shell` 输出路由、layout 链、route group 和分段状态，多页面壳层从真实路由图开始；
 `visual-regression` 零依赖解码 PNG 截图，画布尺寸变化一律判失败，并输出差异包围盒与差值哈希；
 `i18n-stress` 检查 key 完整性、占位符漂移和相对基线语言的文本膨胀；`bundle-budget` 按方案预算
-检查每条路由的首屏 JS 与 CSS 体积。
+检查路由首载 JS 和项目全部 CSS 的 gzip 体积。预算为 0 时仍执行检查。
 
 ## License
 
-使用条款请参考仓库中的 License 和项目规范。
+当前仓库未包含独立的许可文件。发布或分发前请由维护者确认项目和预览素材的使用范围。

@@ -56,6 +56,22 @@ The complete operating instructions are in [`SKILL.md`](SKILL.md). Supporting
 guidance lives in [`references/`](references/), while deterministic helpers and
 validators live in [`scripts/`](scripts/).
 
+## Install and try it
+
+Place `SKILL.md`, `references/`, `schemas/` and `scripts/` together under `.agents/skills/component-driven-frontend/` in the host project. An archive containing the named directory can be extracted directly into `.agents/skills/`. Core scripts use Node without package installation. CI runs Node 24. A design brief or screenshot critique can use the instructions alone.
+
+```bash
+skill=.agents/skills/component-driven-frontend
+node "$skill/scripts/inspect-project.mjs" --root . --json
+node "$skill/scripts/query-components.mjs" --source project --query '数据表格' --root . --json
+node "$skill/scripts/design-context.mjs" --root . --route /orders --json
+```
+
+- [Design context and comparisons](references/design-context.md) covers project-wide decisions, page exceptions, conflicts, and a self-contained offline PNG comparison with size switching. Preview a proposal before applying confirmed choices.
+- [Interaction checks](references/interaction-checks.md) covers local Playwright fixtures, different tasks per route, accessible outcomes and evidence verification. The core tools work offline. Browser execution uses the host's Playwright installation.
+
+The examples below run from this repository. In a host project, prefix script paths with `$skill/` and set `--root` to the host.
+
 ## Repository layout
 
 ```text
@@ -132,7 +148,7 @@ Run the close-out checks locally with `node scripts/verify.mjs --plan plan.json 
 node scripts/verify.mjs --plan plan.json --root . --require bundle,regression,i18n --json
 ```
 
-`--require` accepts `plan`, `bundle`, `i18n`, and `regression`. A missing required input or a failed check exits 1. Warnings allow exit 0. An unknown name or an overlap with `--skip` exits 2. Required regression checks also fail when a new capture lacks its own baseline. Required bundle checks need measurable JS or CSS and any JS/CSS files referenced by the inspected route entries.
+`--require` accepts `plan`, `bundle`, `i18n`, `regression`, and `interaction`. A missing required input or a failed check exits 1. Warnings allow exit 0 by default. Add `--strict` to block plan warnings and unmeasured budget targets. An unknown name or an overlap with `--skip` exits 2. Required regression checks also fail when a new capture lacks its own baseline. Required bundle checks need measurable JS or CSS and any JS/CSS files referenced by the inspected route entries. A declared first-load budget also needs route measurements. Standalone budget checks with `--plan` use the declared limits and explicit CLI overrides. A zero budget still applies.
 
 Both locale commands read flat catalogs (`en.json`) and language directories (`en/common.json`, `zh/admin/forms.json`). The relative filename supplies the namespace, so the last file’s `save` key is reported as `admin.forms.save`. Flat and nested catalogs can coexist. Files that define the same key in one locale produce an error identifying both paths.
 
@@ -155,4 +171,4 @@ dependencies, fails on a changed canvas size, and reports a bounding box plus a 
 
 ## License
 
-See the repository license and project policy for usage terms.
+The checkout has no standalone license file. Confirm usage terms with the maintainer before redistributing the project or its preview assets.
