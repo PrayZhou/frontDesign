@@ -210,24 +210,25 @@ function coversDirectory(parent, candidate) {
   return parent === candidate || candidate.startsWith(`${parent}${path.sep}`) || candidate.startsWith(`${parent}/`);
 }
 
-const CSS_THEME_BLOCK = /(?::root|html|\[data-theme[^\]]*\]|\.dark|@theme(?:\s+[a-z-]+)?)\s*\{([^}]*)\}/gi;
-const CSS_VARIABLE = /(--[a-z0-9-]+)\s*:\s*([^;{}]+);/gi;
+const CSS_THEME_BLOCK = /(:root|html|\.light|\.dark|\[data-theme\s*=\s*["']?([\w-]+)["']?\]|@theme(?:\s+[a-z-]+)?)\s*\{([^{}]*)\}/gi;
+const CSS_VARIABLE = /(--[a-z0-9-]+)\s*:\s*([^;{}]+)(?:;|$)/gi;
 const CSS_FONT_FAMILY = /font-family\s*:\s*([^;{}]+);/gi;
 const MAX_CSS_VARIABLES = 200;
 
 // "Use the project's tokens" is only actionable when the agent can see them. This reads
 // theme blocks (including `@theme` and `.dark`) and returns the real custom properties.
-export function collectDesignTokens(stylesheetContents = []) {
-  const variables = new Map();
+export function collectDesignTokens(stylesheetContents = [], files = []) {
+  const scopes = new Map();
   const fontFamilies = new Set();
 
-  for (const content of Array.isArray(stylesheetContents) ? stylesheetContents : []) {
-    if (typeof content !== 'string') continue;
-    for (const block of content.matchAll(CSS_THEME_BLOCK)) {
-      for (const declaration of block[1].matchAll(CSS_VARIABLE)) {
-        const name = declaration[1].trim();
-        const value = declaration[2].trim().replace(/\s+/g, ' ');
-        if (name && value && !variables.has(name)) variables.set(name, value);
+  for (const [i, raw] of (Array.isArray(stylesheetContents) ? stylesheetContents : []).entries()) {
+    if (typeof raw !== 'string') continue;
+    const content = raw.replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const [, selector, theme, body] of content.matchAll(CSS_THEME_BLOCK)) {
+      const scope = theme ?? (selector.startsWith('.') ? selector.slice(1) : 'default');
+      if (!scopes.has(scope)) scopes.set(scope, new Map());
+      for (const [, name, value] of body.matchAll(CSS_VARIABLE)) {
+        scopes.get(scope).set(name, { name, value: value.trim().replace(/\s+/g, ' '), selector, file: files[i] });
       }
     }
     for (const match of content.matchAll(CSS_FONT_FAMILY)) {
@@ -236,10 +237,30 @@ export function collectDesignTokens(stylesheetContents = []) {
     }
   }
 
-  const all = [...variables].map(([name, value]) => ({ name, value }));
+  // Resolve aliases after applying the override so inherited roles see theme-specific values.
+  const themes = [];
+  const defaults = scopes.get('default') ?? new Map();
+  for (const [name, overrides] of scopes) {
+    const tokens = new Map([...defaults, ...overrides]);
+    const variables = [...tokens.values()].map(token => {
+      let value = token.value;
+      const visited = new Set();
+      while (/^var\(\s*--[\w-]+\s*\)$/.test(value)) {
+        const key = value.slice(4,-1).trim();
+        if (visited.has(key) || !tokens.has(key)) break;
+        visited.add(key);
+        value = tokens.get(key).value;
+      }
+      return { ...token, value, ...(value !== token.value ? { raw: token.value } : {}) };
+    });
+    if (variables.length) themes.push({ name, variables: variables.slice(0, MAX_CSS_VARIABLES), truncated: variables.length > MAX_CSS_VARIABLES });
+  }
+  const primary = themes.find(t => t.name === 'default') ?? themes[0];
+  const all = primary?.variables ?? [];
   return {
     variables: all.slice(0, MAX_CSS_VARIABLES),
-    truncated: all.length > MAX_CSS_VARIABLES,
+    themes,
+    truncated: themes.some(theme => theme.truncated),
     radius: all.filter((token) => /radius/i.test(token.name)).slice(0, 10),
     colorRoles: all
       .filter((token) => /(color|background|foreground|primary|secondary|accent|muted|destructive|border|ring|card|popover|input|chart)/i.test(token.name))
@@ -273,9 +294,11 @@ export async function inspectProject(root) {
   }
 
   const stylesheetContents = [];
+  const stylesheetFiles = [];
   for (const fileName of fileNames.filter((name) => /\.(?:css|scss|sass|less)$/i.test(name))) {
     try {
       stylesheetContents.push(await fs.readFile(path.join(resolvedRoot, fileName), 'utf8'));
+      stylesheetFiles.push(fileName);
     } catch (error) {
       warnings.push(`Could not inspect stylesheet ${fileName}: ${error.message}`);
     }
@@ -334,7 +357,7 @@ export async function inspectProject(root) {
     libraries: librariesFrom(packageJson),
     hasPackageJson: Object.keys(packageJson).length > 0,
     dependencies: [...packageNames(packageJson)].sort(),
-    designTokens: collectDesignTokens(stylesheetContents),
+    designTokens: collectDesignTokens(stylesheetContents, stylesheetFiles),
     shadcn: { configPath: componentsJson ? 'components.json' : null, registries },
     componentDirectories,
     components,

@@ -377,3 +377,8 @@ export function checkContrast(pairs = [], { level = 'AA' } = {}) {
 }
 
 export { LEVELS };
+
+export function themeSets(tokens) {
+  if (Array.isArray(tokens?.themes) && tokens.themes.length) return tokens.themes;
+  return [{ name: 'default', variables: Array.isArray(tokens?.variables) ? tokens.variables : [] }];
+}

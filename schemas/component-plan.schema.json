@@ -222,7 +222,7 @@
     "visualQaTargets": {
       "type": "object",
       "properties": {
-        "viewports": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "viewports": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "^\\s*0*[1-9][0-9]*([pP][xX])?(\\s*[xX×]\\s*0*[1-9][0-9]*([pP][xX])?)?\\s*$" } },
         "states": { "type": "array", "items": { "type": "string", "minLength": 1 } },
         "reducedMotion": { "type": "boolean" },
         "comparisonSource": { "type": "string", "minLength": 1 }

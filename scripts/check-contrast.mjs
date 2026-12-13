@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { parseArgs, printJson } from './lib/cli.mjs';
 import { inspectProject } from './lib/project-inspector.mjs';
-import { checkContrast, deriveTokenPairs, resolveTokenPairs } from './lib/contrast.mjs';
+import { themeSets, checkContrast, deriveTokenPairs, resolveTokenPairs } from './lib/contrast.mjs';
 
 const help = `Usage:
   check-contrast.mjs --root <project> --pairs 'foreground:background,muted-foreground:background' [--level AA|AAA] [--json]
@@ -51,25 +51,28 @@ try {
     if (specs.length || options.list) project = await inspectProject(options.root);
     const variables = project?.designTokens?.variables ?? [];
 
+    const themes = themeSets(project?.designTokens);
     if (options.list) {
-      const derived = deriveTokenPairs(variables).map((pair) => ({
+      const derived = themes.flatMap(theme => deriveTokenPairs(theme.variables).map((pair) => ({
+        theme: theme.name,
         foreground: pair.foreground,
         background: pair.background,
         kind: pair.kind,
         foregroundValue: pair.foregroundValue,
         backgroundValue: pair.backgroundValue,
-      }));
+      })));
       if (options.json) {
         printJson({ tokens: variables.length, pairs: derived });
       } else if (derived.length === 0) {
         process.stdout.write('No contrast pairs could be derived from the project theme tokens.\n');
       } else {
         for (const pair of derived) {
-          process.stdout.write(`${pair.foreground} on ${pair.background}  (${pair.kind})  ${pair.foregroundValue} / ${pair.backgroundValue}\n`);
+          process.stdout.write(`[${pair.theme}] ${pair.foreground} on ${pair.background}  (${pair.kind})  ${pair.foregroundValue} / ${pair.backgroundValue}\n`);
         }
       }
     } else {
-      const tokenPairs = specs.length ? resolveTokenPairs(variables, specs) : [];
+      const tokenPairs = themes.flatMap(({name,variables}) => resolveTokenPairs(variables, specs)
+        .map(pair => ({ ...pair, label: name === 'default' ? pair.label : '[' + name + '] ' + pair.label })));
       const result = checkContrast([...tokenPairs, ...rawPairs], { level: options.level });
 
       if (options.json) {
